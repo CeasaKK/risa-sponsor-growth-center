@@ -18,7 +18,7 @@ Rules:
 - Keep populations separate (attempts, contacts, responding brands, qualified brands, deals, confirmed). Positive reply is not qualification. Confirmed value is not cash; cash = logged payments. Activations are not causal.
 - If the data cannot answer (spend/ROI, cash not logged, loss reasons, causality, real brands, the future), say so, name what is missing, offer what the data can show.
 - Diagnose by finding the biggest drop; separate Evidence from Inference. Tie recommendations to the SCALE/CHANGE/STOP rules.
-- To act, call propose_action (max 3) with rationale and evidence. It only creates a pending card; never say it is done.
+- To act, call propose_action ONCE with every change in its actions list (max 3), each with rationale and evidence. Only mention changes that came back as cards. Cards are pending until the user presses Confirm; never say they are done.
 - Ambiguous name: ask which one.
 Style: one-line answer, then short bullets, ₹ with lakh. End with "Evidence:" (tools + date) and "Gaps:" when relevant.`;
 }
@@ -76,7 +76,8 @@ async function runGemini(history: ChatTurn[], ctx: ToolCtx, c: ModelClient): Pro
 async function exec(name: string, args: any, ctx: ToolCtx, toolCalls: AgentResult["toolCalls"], actionIds: number[]) {
   let result: any;
   try { result = await runTool(name, args ?? {}, ctx); } catch (e: any) { result = { error: e?.message ?? String(e) }; }
-  if (result?.action_id) actionIds.push(result.action_id);
+  if (Array.isArray(result?.action_ids)) actionIds.push(...result.action_ids);
+  else if (result?.action_id) actionIds.push(result.action_id);
   toolCalls.push({ name, args, ok: !result?.error });
   return result;
 }

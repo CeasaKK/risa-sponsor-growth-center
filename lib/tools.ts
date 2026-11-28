@@ -37,14 +37,14 @@ export const TOOL_DECLARATIONS = [
     parametersJsonSchema: { type: "object", properties: {} } },
   { name: "calculate", description: "Exact arithmetic (+ - * / % ^ and parentheses). Use for every derived number.",
     parametersJsonSchema: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] } },
-  { name: "propose_action", description: "Propose create_task / update_task / update_campaign. Saved only after the user presses Confirm.",
-    parametersJsonSchema: { type: "object", properties: {
+  { name: "propose_action", description: "Propose one or more changes (create_task / update_task / update_campaign) in ONE call via the actions list. Each becomes a card saved only after the user presses Confirm.",
+    parametersJsonSchema: { type: "object", properties: { actions: { type: "array", minItems: 1, maxItems: 3, items: { type: "object", properties: {
       action_type: { type: "string", enum: ["create_task", "update_task", "update_campaign"] },
       title: { type: "string" }, description: { type: "string" }, owner_name: { type: "string" }, due_date: { type: "string" },
       priority: { type: "string", enum: ["high", "medium", "low"] }, campaign: { type: "string" }, opportunity_id: { type: "string" },
       task_id: { type: "integer" }, status: { type: "string", description: "task: todo|doing|blocked|done; campaign: planned|active|paused|stopped|completed" },
       budget_inr: { type: "integer" }, rationale: { type: "string" }, evidence: { type: "string", description: "numbers from tool results" } },
-      required: ["action_type", "rationale", "evidence"] } },
+      required: ["action_type", "rationale", "evidence"] } } }, required: ["actions"] } },
 ];
 
 const norm = (s: any) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -160,8 +160,18 @@ export async function runTool(name: string, args: Json, ctx: ToolCtx): Promise<J
     case "calculate":
       try { return { expression: args.expression, result: calc(String(args.expression)) }; }
       catch (e: any) { return { error: e.message }; }
-    case "propose_action":
-      return proposeAction(args, ctx);
+    case "propose_action": {
+      // accepts {actions:[...]} (preferred) or a single flat action (older callers)
+      const list: Json[] = Array.isArray(args.actions) ? args.actions.slice(0, 3) : [args];
+      const results = [];
+      for (const a of list) results.push(await proposeAction(a, ctx));
+      const ok = results.filter((r) => !r.error);
+      return {
+        status: ok.length ? "PENDING_USER_CONFIRMATION" : "FAILED",
+        action_id: ok[0]?.action_id, action_ids: ok.map((r) => r.action_id), proposals: results,
+        instruction: "Describe exactly these cards (and any errors). Do not say they are done; the user must press Confirm.",
+      };
+    }
     default:
       return { error: `Unknown tool ${name}` };
   }

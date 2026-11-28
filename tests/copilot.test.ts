@@ -24,11 +24,12 @@ test("every declared tool runs", async () => {
     list_opportunities: { only_stale: true, sort_by: "proposed_value", limit: 5 }, get_entity: { query: "Beardo" },
     get_trend: { as_of: "2025-03-01" }, compare_snapshots: { from_date: "2025-02-28", to_date: "2025-03-31" },
     list_tasks: { status: "open" }, get_recent_changes: {}, get_data_coverage: {}, calculate: { expression: "1+1" },
-    propose_action: { action_type: "create_task", title: "Call Cedar Works", owner_name: "Meera Iyer", rationale: "r", evidence: "e" },
+    propose_action: { actions: [{ action_type: "create_task", title: "Call Cedar Works", owner_name: "Meera Iyer", rationale: "r", evidence: "e" }, { action_type: "update_campaign", campaign: "Past Conversation Revival", status: "paused", rationale: "r", evidence: "e" }] },
   };
   for (const t of TOOL_DECLARATIONS) {
     const r = await runTool(t.name, args[t.name], ctx);
     assert.ok(!r.error, `${t.name}: ${r.error}`);
+    if (t.name === "propose_action") assert.equal(r.action_ids.length, 2, "one call proposes both actions");
   }
   const beardo = await runTool("get_entity", { query: "Beardo" }, ctx);
   assert.equal(beardo.type, "brand");
