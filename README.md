@@ -8,7 +8,9 @@ The submission has three parts:
 2. **Working product**, this repo: an analytics dashboard, a campaign and task manager, and an embedded AI growth analyst, all running on the RISA sponsor dataset
 3. **This README**: research, assumptions, calculations, data sources, prioritisation framework, setup, tools, testing and known limitations
 
-**Live demo:** `<add the Vercel URL here after deploying>`
+**Live demo:** https://risa-sponsor-growth-center-six.vercel.app
+
+**Code:** https://github.com/CeasaKK/risa-sponsor-growth-center
 
 ---
 
