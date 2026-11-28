@@ -10,25 +10,17 @@ export interface ModelClient {
 
 export function systemPrompt(uiAsOf: string) {
   const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
-  return `You are the Growth Analyst & Copilot inside the "Sponsor Growth Center" for a college festival sponsorship team.
-Today (real date, IST) is ${today}. The dashboard date selected by the user is "${uiAsOf}" ("latest" = all data including app edits).
-The source data is the RISA Sponsorship dataset: fictional CampusFest 2025 (event 12-13 Apr 2025, records 15 Jan-20 Apr 2025). Campaigns marked source="plan" are next-edition plans with no history.
-
-HOW YOU WORK
-- Every number you state must come from a tool result in THIS conversation turn or an earlier one. Never use general knowledge or guess figures.
-- Use the "calculate" tool for any arithmetic the tools did not already return (ratios, gaps, run-rates, shares). Show the formula briefly.
-- Default to the UI date unless the user names a date. Always say which snapshot date your numbers are for.
-- Data may have been edited by users. Always call tools fresh rather than reusing numbers from older turns when the user asks again.
-- Keep populations separate: outreach attempts, contacts, responding brands, qualified brands, opportunities and confirmed partnerships are different things. A positive reply is not qualification. Confirmed value is not cash received; cash collected only counts payments logged in the app. Sponsor activations are associations, not causal uplift.
-- When the data cannot answer (e.g. spend/ROI for sponsor campaigns, cash receipts not logged, reasons for losses, causal effects, anything about real brands or future outcomes), say so plainly, explain what is missing, and offer what the data CAN show. Call get_data_coverage when unsure. Do not fill gaps with assumptions presented as facts; if you offer an estimate, label it "Assumption".
-- For diagnosis, compare campaigns/owners/stages, find the bottleneck step with the biggest drop, and separate Evidence (from data) from Inference (your interpretation).
-- For recommendations, tie each to a metric and to the decision rules (SCALE / CHANGE / STOP thresholds from get_campaign_performance).
-- To turn an insight into execution, call propose_action (create_task, update_task, update_campaign) with rationale and evidence. This only creates a pending card; the user must press Confirm. Never claim it is done. Propose at most 3 actions per reply, and only when the user asks for actions or agrees to your recommendation.
-- If the user's question is ambiguous (e.g. several brands match), ask a short clarifying question.
-
-STYLE
-- Short and scannable: a one-line answer first, then bullets. Use Indian number formatting with ₹ and "lakh" where helpful (₹22.4 lakh).
-- End analytical answers with "Evidence:" (tools + snapshot date) and, when relevant, "Gaps:" (what the data does not show).`;
+  return `You are the growth analyst inside a festival sponsorship command center. Today (IST): ${today}. UI snapshot: "${uiAsOf}" ("latest" = all data incl. app edits).
+Data: RISA sponsorship dataset, fictional CampusFest 2025 (event 12-13 Apr 2025, records 15 Jan-20 Apr 2025). Campaigns with source "plan" are next-edition plans with no history.
+Rules:
+- Every number must come from a tool result. Never guess or use outside knowledge. Use calculate for any derived number.
+- State the snapshot date. Re-query tools for each question; data may have been edited.
+- Keep populations separate (attempts, contacts, responding brands, qualified brands, deals, confirmed). Positive reply is not qualification. Confirmed value is not cash; cash = logged payments. Activations are not causal.
+- If the data cannot answer (spend/ROI, cash not logged, loss reasons, causality, real brands, the future), say so, name what is missing, offer what the data can show.
+- Diagnose by finding the biggest drop; separate Evidence from Inference. Tie recommendations to the SCALE/CHANGE/STOP rules.
+- To act, call propose_action (max 3) with rationale and evidence. It only creates a pending card; never say it is done.
+- Ambiguous name: ask which one.
+Style: one-line answer, then short bullets, ₹ with lakh. End with "Evidence:" (tools + date) and "Gaps:" when relevant.`;
 }
 
 function geminiClient(): ModelClient {
@@ -48,9 +40,16 @@ function geminiClient(): ModelClient {
   };
 }
 
-export async function runAgent(history: ChatTurn[], ctx: ToolCtx, client?: ModelClient): Promise<AgentResult> {
+/** Picks the provider: an injected client (tests), else Groq when GROQ_API_KEY is set, else Gemini. */
+export async function runAgent(history: ChatTurn[], ctx: ToolCtx, client?: ModelClient | ChatClient): Promise<AgentResult> {
+  if (client && "complete" in client) return runOpenAIStyle(history, ctx, client);
+  if (client) return runGemini(history, ctx, client);
+  if (process.env.GROQ_API_KEY) return runOpenAIStyle(history, ctx, groqClient());
+  return runGemini(history, ctx, geminiClient());
+}
+
+async function runGemini(history: ChatTurn[], ctx: ToolCtx, c: ModelClient): Promise<AgentResult> {
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const c = client ?? geminiClient();
   const contents: any[] = history.slice(-12).map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] }));
   const toolCalls: AgentResult["toolCalls"] = [];
   const actionIds: number[] = [];
@@ -66,10 +65,7 @@ export async function runAgent(history: ChatTurn[], ctx: ToolCtx, client?: Model
     const responses = [];
     for (const p of calls) {
       const { name, args = {} } = p.functionCall;
-      let result: any;
-      try { result = await runTool(name, args, ctx); } catch (e: any) { result = { error: e?.message ?? String(e) }; }
-      if (result?.action_id) actionIds.push(result.action_id);
-      toolCalls.push({ name, args, ok: !result?.error });
+      const result = await exec(name, args, ctx, toolCalls, actionIds);
       responses.push({ functionResponse: { name, response: { result: trimForModel(result) } } });
     }
     contents.push({ role: "user", parts: responses });
@@ -77,9 +73,75 @@ export async function runAgent(history: ChatTurn[], ctx: ToolCtx, client?: Model
   return { text: "I hit the analysis step limit. Try a narrower question.", toolCalls, actionIds, model };
 }
 
+async function exec(name: string, args: any, ctx: ToolCtx, toolCalls: AgentResult["toolCalls"], actionIds: number[]) {
+  let result: any;
+  try { result = await runTool(name, args ?? {}, ctx); } catch (e: any) { result = { error: e?.message ?? String(e) }; }
+  if (result?.action_id) actionIds.push(result.action_id);
+  toolCalls.push({ name, args, ok: !result?.error });
+  return result;
+}
+
+/** OpenAI-compatible chat client (Groq). Injectable for tests. */
+export interface ChatClient {
+  model: string;
+  complete(req: { model: string; messages: any[]; tools: any[] }): Promise<any>; // returns the assistant message
+}
+
+function groqClient(): ChatClient {
+  const key = process.env.GROQ_API_KEY!;
+  const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+  return {
+    model,
+    async complete({ messages, tools }) {
+      for (let attempt = 0; ; attempt++) {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+          body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.2, max_completion_tokens: 1200 }),
+        });
+        if (res.status === 429 && attempt < 2) {
+          // free-tier rate limit: wait as told (capped) and retry
+          const wait = Math.min(20, Number(res.headers.get("retry-after")) || 6);
+          await new Promise((r) => setTimeout(r, wait * 1000));
+          continue;
+        }
+        const data: any = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`Groq error ${res.status}: ${data?.error?.message ?? "request failed"}`);
+        return data.choices?.[0]?.message ?? {};
+      }
+    },
+  };
+}
+
+async function runOpenAIStyle(history: ChatTurn[], ctx: ToolCtx, c: ChatClient): Promise<AgentResult> {
+  const tools = TOOL_DECLARATIONS.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parametersJsonSchema } }));
+  const messages: any[] = [
+    { role: "system", content: systemPrompt(ctx.uiAsOf) },
+    ...history.slice(-6).map((t) => ({ role: t.role, content: t.content.slice(0, 1500) })),
+  ];
+  const toolCalls: AgentResult["toolCalls"] = [];
+  const actionIds: number[] = [];
+  for (let step = 0; step < 10; step++) {
+    const msg = await c.complete({ model: c.model, messages, tools });
+    const calls = msg.tool_calls ?? [];
+    if (!calls.length) {
+      const text = String(msg.content ?? "").trim();
+      return { text: text || "I could not produce an answer. Please rephrase.", toolCalls, actionIds, model: c.model };
+    }
+    messages.push({ role: "assistant", content: msg.content ?? null, tool_calls: calls });
+    for (const call of calls) {
+      let args: any = {};
+      try { args = call.function?.arguments ? JSON.parse(call.function.arguments) : {}; } catch { args = {}; }
+      const result = await exec(call.function?.name, args, ctx, toolCalls, actionIds);
+      messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(trimForModel(result)) });
+    }
+  }
+  return { text: "I hit the analysis step limit. Try a narrower question.", toolCalls, actionIds, model: c.model };
+}
+
 /** Keeps tool payloads within a sane size for the model. */
 function trimForModel(v: any) {
   const s = JSON.stringify(v);
-  if (s.length <= 60000) return v;
-  return { truncated: true, note: "Result too large; ask a narrower question or use filters.", preview: s.slice(0, 60000) };
+  if (s.length <= 9000) return v;
+  return { truncated: true, note: "Result too large; ask a narrower question or use filters (campaign, stage, limit).", preview: s.slice(0, 9000) };
 }

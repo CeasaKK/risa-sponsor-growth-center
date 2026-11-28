@@ -75,3 +75,26 @@ test("agent loop: tool call, result, grounded answer", async () => {
   assert.equal(r.text, "Confirmed 24 of 28; gap 4.");
   assert.deepEqual(r.toolCalls.map((t) => t.name), ["get_overview", "calculate"]);
 });
+
+test("Groq (OpenAI-style) loop: tool_calls, tool messages, grounded answer", async () => {
+  const { runAgent } = await import("../lib/agent");
+  let n = 0;
+  const chat = {
+    model: "scripted",
+    async complete({ messages, tools }: any) {
+      n++;
+      assert.ok(tools.length >= 12 && tools[0].type === "function");
+      if (n === 1) return { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "get_campaign_performance", arguments: JSON.stringify({ campaign: "Brand Discovery Email" }) } }] };
+      if (n === 2) {
+        const r = JSON.parse(messages.at(-1).content);
+        assert.equal(messages.at(-1).role, "tool");
+        return { content: null, tool_calls: [{ id: "c2", type: "function", function: { name: "calculate", arguments: JSON.stringify({ expression: `${r.campaign.meetings_held} / ${r.campaign.brands_touched} * 100` }) } }] };
+      }
+      const calc = JSON.parse(messages.at(-1).content);
+      return { content: `Verdict STOP; meeting rate ${calc.result.toFixed(1)}%.` };
+    },
+  };
+  const r = await runAgent([{ role: "user", content: "Should we stop cold email?" }], ctx, chat as any);
+  assert.equal(r.text, "Verdict STOP; meeting rate 7.7%.");
+  assert.deepEqual(r.toolCalls.map((t) => t.name), ["get_campaign_performance", "calculate"]);
+});

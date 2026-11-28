@@ -184,7 +184,7 @@ Replaying snapshots week by week shows when each call would have been visible. F
 ### The AI growth analyst
 
 - **Grounded:**
-  - Gemini function calling over 12 tools that query live database state: overview, funnel, campaign performance, opportunity list, entity lookup with timeline, weekly trend, snapshot comparison, tasks, recent edits, data coverage, calculator, and propose_action.
+  - Tool calling (Groq, `openai/gpt-oss-120b`; Gemini supported as a fallback) over 12 tools that query live database state: overview, funnel, campaign performance, opportunity list, entity lookup with timeline, weekly trend, snapshot comparison, tasks, recent edits, data coverage, calculator, and propose_action.
   - The dashboard and the copilot call the *same* analytics functions, so their numbers cannot disagree.
 - **Reliable calculations:** a safe arithmetic tool (no `eval`) is mandated for every derived number.
 - **Honest about gaps:** `get_data_coverage` lists what the data lacks, and the system prompt requires the copilot to say when the data cannot answer:
@@ -215,7 +215,7 @@ Next.js 16 (App Router, TypeScript)
 ├── components/       shell, date bar, copilot panel, charts (Recharts)
 ├── lib/analytics.ts  single source of truth for every metric (pure functions over loaded rows)
 ├── lib/tools.ts      copilot tool declarations + executors + confirm/reject
-├── lib/agent.ts      Gemini tool-calling loop (model client injectable for tests)
+├── lib/agent.ts      tool-calling loop for Groq (OpenAI-compatible) or Gemini; model client injectable for tests
 ├── lib/db.ts         Postgres via DATABASE_URL (Supabase) or embedded PGlite for local dev
 ├── lib/seed.ts       loads data/sponsor_source.json (converted from the xlsx), de-duplicates, seeds plan
 ├── db/schema.sql     schema; source tables mirror the dataset, APP columns are marked
@@ -234,17 +234,17 @@ The database is created and seeded automatically on first request.
 ```bash
 npm install
 npm run dev            # http://localhost:3000, uses embedded Postgres in ./.pglite
-npm test               # 5 tests: analytics cross-check, tools, confirm-before-write, agent loop
+npm test               # 6 tests: analytics cross-check, tools, confirm-before-write, agent loops
 ```
 
-Set `GEMINI_API_KEY` in `.env.local` to enable the copilot. Get a free key at [Google AI Studio](https://aistudio.google.com/apikey).
+Set `GROQ_API_KEY` in `.env.local` to enable the copilot ([free key](https://console.groq.com/keys)). `GEMINI_API_KEY` works too if you prefer Gemini.
 
 ### Deploy (Supabase + Vercel)
 
 1. Import this repo in Vercel.
 2. In the Vercel project, open **Storage → Connect database → Supabase** (free plan). This creates or links a Supabase project and adds `POSTGRES_URL` automatically.
    - Alternative: set `DATABASE_URL` to Supabase's **Transaction pooler** connection string (port 6543).
-3. Add the environment variable `GEMINI_API_KEY`. Optionally set `GEMINI_MODEL` (default `gemini-2.5-flash`).
+3. Add the environment variable `GROQ_API_KEY`. Optionally set `GROQ_MODEL` (default `openai/gpt-oss-120b`). Alternatively, set `GEMINI_API_KEY` to use Gemini.
 4. Redeploy and open the site once. Tables are created and the dataset is seeded automatically.
 
 ---
@@ -256,7 +256,7 @@ Set `GEMINI_API_KEY` in `.env.local` to enable the copilot. Get a free key at [G
 | Next.js, React, Recharts, node-postgres, PGlite | open source | app, charts, database access |
 | Supabase | free tier | hosted Postgres |
 | Vercel | Hobby (free) | hosting |
-| Google Gemini API (`gemini-2.5-flash`) | free tier | copilot model |
+| Groq API (`openai/gpt-oss-120b`) | free tier | copilot model (Gemini supported as an alternative) |
 | Python + openpyxl | open source | dataset profiling, model, independent verification |
 | Claude (Anthropic) | paid | coding assistant for building the app and checking calculations |
 
@@ -275,7 +275,7 @@ Set `GEMINI_API_KEY` in `.env.local` to enable the copilot. Get a free key at [G
   - ambiguous and unknown lookups are handled
   - calculator safety
   - a proposed action writes nothing until confirmed, and a rejected one writes nothing at all
-  - a scripted model drives the full tool-call → result → answer loop
+  - scripted models drive the full tool-call → result → answer loop in both the Groq (OpenAI-style) and Gemini formats
 - Manual API checks on every write path:
   - edits change "Latest" while the 20 Apr 2025 snapshot stays identical
   - invalid stages and inputs are rejected with clear errors
@@ -290,5 +290,6 @@ Set `GEMINI_API_KEY` in `.env.local` to enable the copilot. Get a free key at [G
 - **Stale-deal ages in "Latest" use 20 Apr 2025 as the reference time.**
 - **Win probability is an estimate.** It is the same campaign's closed-deal win rate (or the pooled stage rate when fewer than 3 deals have closed), set to 0 for stale deals or once the event has started.
 - **No authentication.** Anyone with the link can edit. Use Reset to restore the original data.
-- **The copilot needs a Gemini key.** Its answers depend on the model following the grounding rules; tool results are deterministic, but the wording is not. Free-tier rate limits can slow replies.
+- **The copilot needs a Groq (or Gemini) key.** Its answers depend on the model following the grounding rules; tool results are deterministic, but the wording is not.
+- **Groq free tier allows about 8K tokens per minute and 200K per day.** To fit, tool definitions and results are deliberately compact, chat history is capped at 6 turns, and a rate-limited request waits and retries. Back-to-back questions can still take 10 to 20 seconds. Switching `GROQ_MODEL` or using a paid key removes the wait.
 - **Anchor-package numbers are the least evidenced part of the model**, which is why that bet carries confidence 0.4 and the explicit fallback on Slide 3.

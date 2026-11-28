@@ -18,7 +18,7 @@ export const POST = handle(async (req) => {
   const message = String(b.message ?? "").trim();
   const sessionId = String(b.sessionId ?? "").slice(0, 64);
   if (!message || !sessionId) return fail("message and sessionId are required");
-  if (!process.env.GEMINI_API_KEY) return fail("The copilot is not configured: set GEMINI_API_KEY in the environment.", 503);
+  if (!process.env.GROQ_API_KEY && !process.env.GEMINI_API_KEY) return fail("The copilot is not configured: set GROQ_API_KEY (or GEMINI_API_KEY) in the environment.", 503);
   const prior = await q("SELECT role, content FROM chat_messages WHERE session_id=$1 ORDER BY id DESC LIMIT 12", [sessionId]);
   const history = [...prior.reverse(), { role: "user", content: message }] as any[];
   await q("INSERT INTO chat_messages (session_id, role, content) VALUES ($1,'user',$2)", [sessionId, message]);

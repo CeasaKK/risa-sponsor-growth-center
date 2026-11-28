@@ -9,110 +9,42 @@ import { loadData, snapshot, trend, cutoffFor, OPEN_STAGES, STAGES, RULES, STALE
 type Json = Record<string, any>;
 export interface ToolCtx { uiAsOf: string; sessionId: string }
 
-const asOfParam = {
-  type: "string",
-  description: 'Snapshot date YYYY-MM-DD (end of that day, IST) or "latest" for all data including recent app edits. Omit to use the date selected in the UI.',
-};
+const asOfParam = { type: "string", description: 'YYYY-MM-DD (end of day IST) or "latest". Omit = UI date.' };
 
 export const TOOL_DECLARATIONS = [
-  {
-    name: "get_overview",
-    description: "Headline KPIs at a point in time: funnel populations, confirmed partnerships and value (cash vs in-kind), cash collected, open and weighted pipeline, active target version, attainment and gaps, stale deals.",
-    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam } },
-  },
-  {
-    name: "get_funnel",
-    description: "Sponsor funnel counts (brands -> touched -> responded -> met -> qualified -> opportunities -> proposal -> confirmed), optionally broken down by campaign, channel, owner or industry.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: { as_of: asOfParam, group_by: { type: "string", enum: ["none", "campaign", "channel", "owner", "industry"] } },
-    },
-  },
-  {
-    name: "get_campaign_performance",
-    description: "Full metrics for one or all sponsor acquisition campaigns: attempts, replies by class, meetings, qualified brands, opportunities, confirmed partners and value, rates, stale deals, budget/spend if entered, and the rule-based SCALE / CHANGE / STOP verdict with its threshold.",
-    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam, campaign: { type: "string", description: "Campaign name or ID (partial match ok). Omit for all campaigns." } } },
-  },
-  {
-    name: "list_opportunities",
-    description: "List partnership opportunities with stage, owner, campaign, proposed/confirmed value, cash received, days since last stage change, stale flag and win probability.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: {
-        as_of: asOfParam,
-        stage: { type: "string", enum: [...STAGES] },
-        campaign: { type: "string" }, owner: { type: "string" }, industry: { type: "string" },
-        only_open: { type: "boolean" }, only_stale: { type: "boolean" },
-        sort_by: { type: "string", enum: ["proposed_value", "confirmed_value", "days_since_change", "created_at"] },
-        limit: { type: "integer", description: "Default 25, max 60" },
-      },
-    },
-  },
-  {
-    name: "get_entity",
-    description: "Look up a brand, opportunity, contact, campaign or team member by name or ID and return its details and dated timeline (qualification versions, stage versions, interactions, payments, tasks, activations) up to the snapshot date.",
-    parametersJsonSchema: { type: "object", properties: { query: { type: "string" }, as_of: asOfParam }, required: ["query"] },
-  },
-  {
-    name: "get_trend",
-    description: "Weekly point-in-time series: messages sent, replies, meetings held, cumulative brands touched, qualified brands, confirmed partnerships and value, open pipeline, and the target in force that week.",
-    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam } },
-  },
-  {
-    name: "compare_snapshots",
-    description: "Compare KPIs and per-campaign results between two dates to explain what changed.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: { from_date: { type: "string", description: "YYYY-MM-DD" }, to_date: { type: "string", description: 'YYYY-MM-DD or "latest"' } },
-      required: ["from_date", "to_date"],
-    },
-  },
-  {
-    name: "list_tasks",
-    description: "List execution tasks with owner, due date, status, priority and linked campaign/opportunity.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: { status: { type: "string", enum: ["todo", "doing", "blocked", "done", "open"] }, owner: { type: "string" }, campaign: { type: "string" }, overdue_only: { type: "boolean" } },
-    },
-  },
-  {
-    name: "get_recent_changes",
-    description: "Recent edits made in the app (stage changes, campaign edits, payments, tasks, targets) with timestamps. Use when asked what changed or when numbers differ from the original dataset.",
-    parametersJsonSchema: { type: "object", properties: { limit: { type: "integer" } } },
-  },
-  {
-    name: "get_data_coverage",
-    description: "What the data does and does not contain, metric definitions, import de-duplication, and the decision-rule thresholds. Call this before answering anything about spend, ROI, cash receipts, causality or reasons for losses.",
-    parametersJsonSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "calculate",
-    description: "Exact arithmetic. Use for every derived number (ratios, differences, per-unit values, required run-rates). Supports + - * / % ^ and parentheses.",
-    parametersJsonSchema: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] },
-  },
-  {
-    name: "propose_action",
-    description: "Propose a change for the user to confirm. Nothing is written until the user presses Confirm. Use after giving a data-backed recommendation, or when the user asks to create/update a task or campaign.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: {
-        action_type: { type: "string", enum: ["create_task", "update_task", "update_campaign"] },
-        title: { type: "string", description: "create_task: task title" },
-        description: { type: "string" },
-        owner_name: { type: "string" },
-        due_date: { type: "string", description: "YYYY-MM-DD" },
-        priority: { type: "string", enum: ["high", "medium", "low"] },
-        campaign: { type: "string", description: "Campaign name or ID to link / update" },
-        opportunity_id: { type: "string" },
-        task_id: { type: "integer", description: "update_task: task to change" },
-        status: { type: "string", description: "update_task: todo|doing|blocked|done. update_campaign: planned|active|paused|stopped|completed" },
-        budget_inr: { type: "integer", description: "update_campaign: new budget" },
-        rationale: { type: "string", description: "Why, in one or two sentences" },
-        evidence: { type: "string", description: "The specific numbers from tool results that support this" },
-      },
-      required: ["action_type", "rationale", "evidence"],
-    },
-  },
+  { name: "get_overview", description: "Headline KPIs, target attainment and gaps, cash vs confirmed value, pipeline, stale deals.",
+    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam } } },
+  { name: "get_funnel", description: "Funnel counts (brands touched to confirmed), optionally by campaign, channel, owner or industry.",
+    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam, group_by: { type: "string", enum: ["none", "campaign", "channel", "owner", "industry"] } } } },
+  { name: "get_campaign_performance", description: "Campaign metrics, rates and SCALE/CHANGE/STOP verdict. All campaigns as a compact table, or full detail for one.",
+    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam, campaign: { type: "string", description: "name or ID" } } } },
+  { name: "list_opportunities", description: "Deals with stage, owner, campaign, values, cash received, days idle, stale flag, win probability.",
+    parametersJsonSchema: { type: "object", properties: {
+      as_of: asOfParam, stage: { type: "string", enum: [...STAGES] }, campaign: { type: "string" }, owner: { type: "string" }, industry: { type: "string" },
+      only_open: { type: "boolean" }, only_stale: { type: "boolean" },
+      sort_by: { type: "string", enum: ["proposed_value", "confirmed_value", "days_since_change", "created_at"] }, limit: { type: "integer" } } } },
+  { name: "get_entity", description: "Find a brand, deal, contact, campaign or team member by name/ID; details and dated timeline.",
+    parametersJsonSchema: { type: "object", properties: { query: { type: "string" }, as_of: asOfParam }, required: ["query"] } },
+  { name: "get_trend", description: "Weekly series: outreach, replies, meetings, cumulative qualified/confirmed vs target, pipeline.",
+    parametersJsonSchema: { type: "object", properties: { as_of: asOfParam } } },
+  { name: "compare_snapshots", description: "KPI and per-campaign changes between two dates.",
+    parametersJsonSchema: { type: "object", properties: { from_date: { type: "string" }, to_date: { type: "string" } }, required: ["from_date", "to_date"] } },
+  { name: "list_tasks", description: "Execution tasks with owner, due date, status, priority, links.",
+    parametersJsonSchema: { type: "object", properties: { status: { type: "string", enum: ["todo", "doing", "blocked", "done", "open"] }, owner: { type: "string" }, campaign: { type: "string" }, overdue_only: { type: "boolean" } } } },
+  { name: "get_recent_changes", description: "Edits made in the app since the original data was loaded.",
+    parametersJsonSchema: { type: "object", properties: { limit: { type: "integer" } } } },
+  { name: "get_data_coverage", description: "What the data lacks (spend, cash receipts, loss reasons, causality), definitions, rules. Use before answering about those.",
+    parametersJsonSchema: { type: "object", properties: {} } },
+  { name: "calculate", description: "Exact arithmetic (+ - * / % ^ and parentheses). Use for every derived number.",
+    parametersJsonSchema: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] } },
+  { name: "propose_action", description: "Propose create_task / update_task / update_campaign. Saved only after the user presses Confirm.",
+    parametersJsonSchema: { type: "object", properties: {
+      action_type: { type: "string", enum: ["create_task", "update_task", "update_campaign"] },
+      title: { type: "string" }, description: { type: "string" }, owner_name: { type: "string" }, due_date: { type: "string" },
+      priority: { type: "string", enum: ["high", "medium", "low"] }, campaign: { type: "string" }, opportunity_id: { type: "string" },
+      task_id: { type: "integer" }, status: { type: "string", description: "task: todo|doing|blocked|done; campaign: planned|active|paused|stopped|completed" },
+      budget_inr: { type: "integer" }, rationale: { type: "string" }, evidence: { type: "string", description: "numbers from tool results" } },
+      required: ["action_type", "rationale", "evidence"] } },
 ];
 
 const norm = (s: any) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -136,7 +68,7 @@ export async function runTool(name: string, args: Json, ctx: ToolCtx): Promise<J
       return {
         as_of: s.as_of, reference_time: s.reference_time, event: { name: s.event.event_name, starts: iso(s.event.event_starts_at), ends: iso(s.event.event_ends_at), data_window: `${s.event.history_start} to ${s.event.history_end}` },
         targets: s.targets, kpis: s.kpis, qualification_mix: s.qualification_mix, stage_mix: s.stage_mix,
-        stale_deals_top: s.stale_deals.slice(0, 5).map(slimOpp),
+        stale_deals_top5: { columns: OPP_COLS, rows: s.stale_deals.slice(0, 5).map(oppRow) },
         note: "Confirmed value is a reported deal value, not cash. cash_collected_inr counts only payments logged in the app.",
       };
     }
@@ -157,7 +89,10 @@ export async function runTool(name: string, args: Json, ctx: ToolCtx): Promise<J
         if (!c) return { error: `No campaign matches "${args.campaign}".`, campaigns: d.campaigns.map((x) => x.campaign_name) };
         return { as_of: s.as_of, campaign: s.campaigns.find((x) => x.sponsor_campaign_id === c.sponsor_campaign_id), rules: RULES };
       }
-      return { as_of: s.as_of, campaigns: s.campaigns, rules: RULES };
+      const cols = ["id", "campaign", "channel", "status", "source", "brands_touched", "brands_responded", "brands_met", "qualified", "opps", "proposals", "confirmed", "confirmed_value_inr", "lost_or_withdrawn", "open_pipeline_inr", "stale_open", "meeting_rate", "touch_to_confirm", "budget_inr", "spent_inr", "verdict", "reason"];
+      const r2 = (v: number | null) => (v == null ? null : +v.toFixed(3));
+      return { as_of: s.as_of, columns: cols, rows: s.campaigns.map((c) => [c.sponsor_campaign_id, c.campaign_name, c.channel, c.status, c.source, c.brands_touched, c.brands_responded, c.brands_met, c.qualified_brands, c.opportunities, c.proposals_reached, c.confirmed, c.confirmed_value_inr, c.lost + c.withdrawn, c.open_pipeline_inr, c.stale_open_deals, r2(c.meeting_rate), r2(c.touch_to_confirm_rate), c.budget_inr, c.spent_inr, c.decision.verdict, c.decision.reason]),
+        rules: RULES, note: "Call again with campaign=<name> for full detail (replies by class, attempts, win rate)." };
     }
     case "list_opportunities": {
       const d = await loadData();
@@ -171,12 +106,12 @@ export async function runTool(name: string, args: Json, ctx: ToolCtx): Promise<J
       if (args.industry) rows = rows.filter((r) => norm(r.industry).includes(norm(args.industry)));
       const key = { proposed_value: "proposed_value_inr", confirmed_value: "confirmed_value_inr", days_since_change: "days_since_change", created_at: "created_at" }[args.sort_by as string] ?? "proposed_value_inr";
       rows = [...rows].sort((a, b) => (b[key] > a[key] ? 1 : b[key] < a[key] ? -1 : 0));
-      const limit = Math.min(Number(args.limit) || 25, 60);
+      const limit = Math.min(Number(args.limit) || 15, 40);
       return {
         as_of: s.as_of, matched: rows.length, shown: Math.min(rows.length, limit),
         total_proposed_value_inr: rows.reduce((t, r) => t + (r.proposed_value_inr ?? 0), 0),
         total_confirmed_value_inr: rows.reduce((t, r) => t + (r.confirmed_value_inr ?? 0), 0),
-        opportunities: rows.slice(0, limit).map(slimOpp),
+        columns: OPP_COLS, rows: rows.slice(0, limit).map(oppRow),
       };
     }
     case "get_entity":
@@ -232,6 +167,11 @@ export async function runTool(name: string, args: Json, ctx: ToolCtx): Promise<J
   }
 }
 
+const OPP_COLS = ["id", "brand", "stage", "owner", "campaign", "type", "proposed_inr", "confirmed_inr", "cash_received_inr", "days_idle", "stale", "win_prob"];
+function oppRow(r: any) {
+  return [r.opportunity_id, r.brand_name, r.stage, r.owner, r.campaign_name, r.support_type, r.proposed_value_inr, r.confirmed_value_inr, r.cash_received_inr, r.days_since_change, !!r.stale, r.win_probability ?? null];
+}
+
 function slimOpp(r: any) {
   return { id: r.opportunity_id, brand: r.brand_name, stage: r.stage, owner: r.owner, campaign: r.campaign_name, channel: r.channel, support_type: r.support_type, proposed_value_inr: r.proposed_value_inr, confirmed_value_inr: r.confirmed_value_inr, cash_received_inr: r.cash_received_inr, last_stage_change: r.last_stage_change, days_since_change: r.days_since_change, stale: r.stale, win_probability: r.win_probability, win_probability_basis: r.win_probability_basis };
 }
@@ -275,14 +215,15 @@ function brandDetail(d: Data, s: any, brandId: string, ok: (ts: number) => boole
     current_qualification: quals.at(-1) ? { status: quals.at(-1).qualification_status, reason: quals.at(-1).reason, since: iso(quals.at(-1).effective_at), via: d.campaignById.get(quals.at(-1).sponsor_campaign_id)?.campaign_name } : null,
     qualification_history: quals.map((x) => ({ at: iso(x.effective_at), status: x.qualification_status, reason: x.reason })),
     opportunities: opps.map((o: any) => ({ ...slimOpp(o), stage_history: d.oppHist.filter((h) => h.opportunity_id === o.opportunity_id && ok(h.effective_at)).sort((a, c) => a.effective_at - c.effective_at).map((h) => ({ at: iso(h.effective_at), stage: h.stage, proposed_value_inr: h.proposed_value_inr, confirmed_value_inr: h.confirmed_value_inr, owner: d.team[h.owner_id] ?? h.owner_id, source: h.source, note: h.note })) })),
-    interactions: d.interactions.filter((i) => i.brand_id === brandId && ok(i.occurred_at)).sort((a, c) => a.occurred_at - c.occurred_at).map(slimInt),
+    interactions_total: d.interactions.filter((i) => i.brand_id === brandId && ok(i.occurred_at)).length,
+    interactions_latest_15: d.interactions.filter((i) => i.brand_id === brandId && ok(i.occurred_at)).sort((a, c) => a.occurred_at - c.occurred_at).slice(-15).map(slimInt),
     payments: d.payments.filter((p) => opps.some((o: any) => o.opportunity_id === p.opportunity_id) && ok(p.received_at)).map((p) => ({ amount_inr: p.amount_inr, received_at: iso(p.received_at), method: p.method })),
     activations: d.activations.filter((a) => a.brand_id === brandId && ok(a.linked_at)).map((a) => ({ attendee_campaign: a.attendee_campaign_name, linked_at: iso(a.linked_at), note: a.activation_note })),
     tasks: d.tasks.filter((t) => t.brand_id === brandId || opps.some((o: any) => o.opportunity_id === t.opportunity_id)).map((t) => ({ task_id: t.task_id, title: t.title, status: t.status, due: t.due_date })),
   };
 }
 
-const slimInt = (i: any) => ({ at: iso(i.occurred_at), campaign_id: i.sponsor_campaign_id, channel: i.channel, event: i.event_type, outcome: i.outcome, contact_id: i.contact_id, attempt_id: i.attempt_id, summary: i.summary });
+const slimInt = (i: any) => ({ at: iso(i.occurred_at), campaign: i.sponsor_campaign_id, event: i.event_type, outcome: i.outcome, contact: i.contact_id });
 
 async function proposeAction(a: Json, ctx: ToolCtx) {
   const d = await loadData();
